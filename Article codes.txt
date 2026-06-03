@@ -1,0 +1,782 @@
+# Residue-Residue Contact Frequency Calculator
+
+coincAA <- function(dirc){
+  library("compiler")
+  library("stringi")
+  library("ggplot2")
+  library("grid")  
+  library("lattice")
+  library("survival")
+  library("splines")
+  library("Formula")
+  library("base")
+  library("spam")
+  library("maps")
+  library("fields")
+  library("data.table")
+  library("bio3d")
+  library("lattice")
+  library("dplyr")
+  
+  
+  A3L <- c("ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE","LEU","LYS",
+           "MET","PHE","PRO","SER","THR","TRP","TYR","VAL")
+  A1L <- aa321(A3L)
+  
+  
+  convrt3Rsd <- function(Rsd1){
+    rsid <- stri_replace_all_fixed(Rsd1,A3L,A1L, vectorize_all=FALSE)
+    enableJIT(1)
+    return(rsid)
+  }
+  
+  sum_matrix <- matrix(0, nrow = 26, ncol = 26)
+  rownames(sum_matrix) <- c(LETTERS)
+  colnames(sum_matrix) <- c(LETTERS)
+  Tamsb <- c()
+  start.time <- Sys.time()
+  Fprot <- list.files(pattern="*.pdb")
+  for (a in 1:length(Fprot)){
+      result <-  format(paste("groupo de prot",1))
+      PDB = readLines(Fprot[a])
+      x <- c()
+      y <- c()
+      z <- c()
+      NumA <- c()
+      AtomID <- c()
+      Resd <- c()
+      Subud <- c()
+      Nresd <- c()
+      
+      for (i in PDB){
+        if ((all(substr(i,14,16) == "CA")== TRUE) | (substr(i,11,20) == "ANTIBIOTIC"))
+        else if ((substr(i,1,4) == "ATOM")& substr(i,18,20) %in% A3L){
+          X <- as.numeric(substr(i,31,38))
+          Y <- as.numeric(substr(i,39,46))
+          Z <- as.numeric(substr(i,47,54))
+          NuA <- as.numeric(substr(i,5,12))
+          AID <- substr(i,14,17)
+          Rd <- substr(i,18,20)
+          Sd <- substr(i,22,22)
+          Nrd <- as.numeric(substr(i,23,26))
+          x <- append(x,X)
+          y <- append(y,Y)
+          z <- append(z,Z)
+          NumA <- append(NumA,NuA)
+          AtomID <- append(AtomID,AID)
+          Resd <- append(Resd,Rd)
+          Subud <- append(Subud,Sd)
+          Nresd <- append(Nresd,Nrd)
+          Nsub <- as.numeric(factor(Subud))
+          Nsb <- nlevels(factor(Nsub))
+          
+        }
+        
+      }
+      
+      L <- length(Subud)
+      Tamsb <- append(Tamsb,L)
+      Datos <- data.frame(NumA,AtomID,Resd,Subud,Nresd,x,y,z)
+      coord <- data.frame(x,y,z)
+      
+      DitE <- rdist(coord)
+      
+      ind1 <-c()
+      ind2 <-c()
+      distc <-c()
+      NuA1 <- c()
+      NuA2 <- c()
+      Rsd1 <- c()
+      Rsd2 <- c()
+      nrd1 <- c()
+      nrd2 <- c()
+      for (j in 1:length(x)){
+        for (i in 1:length(x)){
+          if (is.null(x) == TRUE) break
+          else if ((j<i)  & (as.double(3.0 < DitE[j,i]) & DitE[j,i] < 5.0)){
+            ind1 <- append(ind1,j)
+            ind2 <- append(ind2,i)
+            NA1 <- Datos$NumA[j]
+            NA2 <- Datos$NumA[i]
+            Rd1 <- format(Datos$Resd[j])
+            Rd2 <- format(Datos$Resd[i])
+            nrsd1 <- Datos$Nresd[j]
+            nrsd2 <- Datos$Nresd[i]
+            nrd1 <- append(nrd1,nrsd1)
+            nrd2 <- append(nrd2,nrsd2)
+            NuA1 <- append(NuA1,NA1)
+            NuA2 <- append(NuA2,NA2)
+            Rsd1 <- append(Rsd1,Rd1)
+            Rsd2 <- append(Rsd2,Rd2)
+            Rdo1 <- convrt3Rsd(Rsd1)
+            Rdo2 <- convrt3Rsd(Rsd2)
+            distc <- append(distc,DitE[j,i]) 
+            
+          }
+        }
+      }
+      if (is.null(distc)== FALSE){
+        Dd <- data.frame(ind1,ind2,NuA1,NuA2,Rdo1,Rdo2,nrd1,nrd2,distc) 
+        
+        Dts <- data.frame(ind1=integer(0),ind2=integer(0),NuA1=integer(0),NuA2=integer(0),Rdo1=character(0),
+                          Rdo2=character(0),nrd1=numeric(0),nrd2=numeric(0))
+        
+        for (p in 1:nrow(Dd)){
+          if (nrd2[p]-nrd1[p] >= 6)
+            Dts <- rbind(Dts,Dd[p,])
+        }
+        
+        Dat <- Dts%>%group_by(Rdo1,Rdo2,nrd1,nrd2) %>% filter(distc == min(distc))
+        TNcoinc <- table(Dat$Rdo1,Dat$Rdo2)
+        DordD <- Dat[with(Dat, order(distc,ind1)),]
+        
+        
+        DTcoinc <- as.data.frame(as.table(sum_matrix))
+        DTNcoinc <- as.data.frame(as.table(TNcoinc))
+        merge_df <- rbind(DTcoinc,DTNcoinc)
+        sum_matrix <- acast(merge_df, Var1 ~ Var2, sum)
+        
+        
+        DitE[(as.integer(DitE)== 0)] <- 0
+        DitE[(upper.tri(DitE))] <- NA
+      }
+         
+      sink(result)
+      print(dirc)
+      print(Fprot)
+      print(Tamsb)
+      print(sum_matrix)
+      sink()
+               
+    }
+  }
+
+#######################################################################################################################################################
+
+# Residue-residue Contact Frequency Heatmaps
+
+library(lattice)
+library(RColorBrewer)
+
+
+myPalette <- colorRampPalette(rev(brewer.pal(11, "Spectral")), space="Lab")
+
+
+all_data <- as.matrix(read.table("file.txt", header = FALSE))
+N <- nrow(all_data) / 4
+
+
+mt1 <- all_data[1:N, ]
+mt2 <- all_data[(N + 1):(2 * N), ]
+mt3 <- all_data[(2 * N + 1):(3 * N), ]
+mt4 <- all_data[(3 * N + 1):(4 * N), ]
+
+
+log_mt1 <- log(mt1 + 1)
+log_mt2 <- log(mt2 + 1)
+log_mt3 <- log(mt3 + 1)
+log_mt4 <- log(mt4 + 1)
+
+
+global_min <- min(c(log_mt1, log_mt2, log_mt3, log_mt4))
+global_max <- max(c(log_mt1, log_mt2, log_mt3, log_mt4))
+my_at <- seq(global_min, global_max, length.out = 20)
+
+
+print(levelplot(log_mt1, col.regions = myPalette(20), at = my_at, main = "Matrix 1 (Log Scale)", xlab = "Residue Index", ylab = "Residue Index"), split = c(1, 1, 2, 2), more = TRUE)
+print(levelplot(log_mt2, col.regions = myPalette(20), at = my_at, main = "Matrix 2 (Log Scale)", xlab = "Residue Index", ylab = "Residue Index"), split = c(2, 1, 2, 2), more = TRUE)
+print(levelplot(log_mt3, col.regions = myPalette(20), at = my_at, main = "Matrix 3 (Log Scale)", xlab = "Residue Index", ylab = "Residue Index"), split = c(1, 2, 2, 2), more = TRUE)
+print(levelplot(log_mt4, col.regions = myPalette(20), at = my_at, main = "Matrix 4 (Log Scale)", xlab = "Residue Index", ylab = "Residue Index"), split = c(2, 2, 2, 2), more = FALSE)
+
+##########################################################################################################################################################
+
+# Correlograms of Residue-Residue Contacts requency
+
+library(corrplot)
+library(RColorBrewer)
+
+colors <- colorRampPalette(brewer.pal(11, "RdBu"))(100)
+
+all_data <- as.matrix(read.table("file.txt", header = FALSE))
+N <- nrow(all_data) / 4
+
+mt1 <- all_data[1:N, ]
+mt2 <- all_data[(N + 1):(2 * N), ]
+mt3 <- all_data[(2 * N + 1):(3 * N), ]
+mt4 <- all_data[(3 * N + 1):(4 * N), ]
+
+corr.mt1 <- cor(mt1, method = "pearson")
+corr.mt2 <- cor(mt2, method = "pearson")
+corr.mt3 <- cor(mt3, method = "pearson")
+corr.mt4 <- cor(mt4, method = "pearson")
+
+par(mfrow = c(2, 2))
+
+corrplot(corr.mt1, method = "pie", type = "lower", col = colors, title = "Matrix 1 Correlation", mar = c(0,0,2,0))
+corrplot(corr.mt2, method = "pie", type = "lower", col = colors, title = "Matrix 2 Correlation", mar = c(0,0,2,0))
+corrplot(corr.mt3, method = "pie", type = "lower", col = colors, title = "Matrix 3 Correlation", mar = c(0,0,2,0))
+corrplot(corr.mt4, method = "pie", type = "lower", col = colors, title = "Matrix 4 Correlation", mar = c(0,0,2,0))
+
+par(mfrow = c(1, 1))
+
+
+# Log-Transformed Heatmap and Correlogram 
+
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(patchwork)
+library(scales) 
+
+# Introduction Matrix
+
+matrix_to_long <- function(mat, label) {
+  if (is.null(rownames(mat))) rownames(mat) <- 1:nrow(mat)
+  if (is.null(colnames(mat))) colnames(mat) <- 1:ncol(mat)
+  
+  as.data.frame(mat) %>%
+    mutate(Row = rownames(mat)) %>% 
+    pivot_longer(cols = -Row, names_to = "Col", values_to = "Value") %>%
+    mutate(
+      Row = factor(Row, levels = rev(rownames(mat))), 
+      Col = factor(Col, levels = colnames(mat)),     
+      MapLabel = label
+    )
+}
+
+
+df_high1 <- matrix_to_long(mt1, "High Scale - Map 1")
+df_high2 <- matrix_to_long(mt2, "High Scale - Map 2")
+df_high3 <- matrix_to_long(mt3, "High Scale - Map 3")
+df_high4 <- matrix_to_long(mt4, "High Scale - Map 4")
+
+df_low1  <- matrix_to_long(zm1, "Z-Score - Map 1")
+df_low2  <- matrix_to_long(zm2, "Z-Score - Map 2")
+df_low3  <- matrix_to_long(zm3, "Z-Score - Map 3")
+df_low4  <- matrix_to_long(zm4, "Z-Score - Map 4")
+
+
+# CALCULATION OF GLOBAL LIMITS AND LOGARITHMIC SCALE MARKS
+
+
+global_high_min <- min(c(df_high1$Value, df_high2$Value, df_high3$Value, df_high4$Value), na.rm = TRUE)
+global_high_max <- max(c(df_high1$Value, df_high2$Value, df_high3$Value, df_high4$Value), na.rm = TRUE)
+high_limits     <- c(global_high_min, global_high_max)
+
+
+high_breaks <- c(0, 1, 10, 100, 1000, 2000) 
+
+
+max_z          <- max(abs(c(df_low1$Value, df_low2$Value, df_low3$Value, df_low4$Value)), na.rm = TRUE)
+low_limits     <- c(-max_z, max_z) 
+
+
+
+# UPDATED FUNCTION WITH FIXED MARKS FOR LOW VALUES
+
+make_heatmap <- function(data, limits, is_zscore = FALSE, breaks = NULL) {
+  p <- ggplot(data, aes(x = Col, y = Row, fill = Value)) +
+    geom_tile() +
+    coord_fixed() +
+    theme_minimal() +
+    labs(title = unique(data$MapLabel), x = "Col Index", y = "Row Index") +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1, size = 8), 
+      axis.text.y = element_text(size = 8)                        
+    )
+  
+  if (is_zscore) {
+    p + scale_fill_gradient2(
+      low = "blue", mid = "white", high = "red", 
+      midpoint = 0, limits = limits, name = "Z-Score"
+    )
+  } else {
+    # Agregamos 'breaks' y 'labels' para asegurar que muestre los números bajos
+    p + scale_fill_viridis_c(
+      trans = scales::pseudo_log_trans(base = 10), 
+      limits = limits,
+      breaks = breaks,                       
+      labels = scales::label_comma(),         
+      name = "Log10 Freq"
+    )
+  }
+}
+
+
+p_h1 <- make_heatmap(df_high1, high_limits, is_zscore = FALSE, breaks = high_breaks)
+p_h2 <- make_heatmap(df_high2, high_limits, is_zscore = FALSE, breaks = high_breaks)
+p_h3 <- make_heatmap(df_high3, high_limits, is_zscore = FALSE, breaks = high_breaks)
+p_h4 <- make_heatmap(df_high4, high_limits, is_zscore = FALSE, breaks = high_breaks)
+
+
+p_l1 <- make_heatmap(df_low1, low_limits, is_zscore = TRUE)
+p_l2 <- make_heatmap(df_low2, low_limits, is_zscore = TRUE)
+p_l3 <- make_heatmap(df_low3, low_limits, is_zscore = TRUE)
+p_l4 <- make_heatmap(df_low4, low_limits, is_zscore = TRUE)
+
+
+
+# COMPOSITION AND ON-SCREEN DISPLAY
+
+
+master_layout <- (p_h1 | p_h2 | p_h3 | p_h4) / 
+  (p_l1 | p_l2 | p_l3 | p_l4)
+
+
+master_layout
+
+
+##########################################################################################################################################################
+
+library(lattice)
+library(corrplot)
+library(RColorBrewer)
+
+
+#DATA LOADING AND SEPARATION OF THE 4 MATRICES
+
+all_data <- as.matrix(read.table("file.txt", header = FALSE))
+N <- nrow(all_data) / 4
+
+mt1 <- all_data[1:N, ]
+mt2 <- all_data[(N + 1):(2 * N), ]
+mt3 <- all_data[(2 * N + 1):(3 * N), ]
+mt4 <- all_data[(3 * N + 1):(4 * N), ]
+
+
+# HEATMAP GENERATION (Logarithmic-Lattice Scale)
+
+
+myPalette_heat <- colorRampPalette(rev(brewer.pal(11, "Spectral")), space="Lab")
+
+log_mt1 <- log(mt1 + 1)
+log_mt2 <- log(mt2 + 1)
+log_mt3 <- log(mt3 + 1)
+log_mt4 <- log(mt4 + 1)
+
+
+global_min <- min(c(log_mt1, log_mt2, log_mt3, log_mt4))
+global_max <- max(c(log_mt1, log_mt2, log_mt3, log_mt4))
+my_at <- seq(global_min, global_max, length.out = 20)
+
+
+print(levelplot(log_mt1, col.regions = myPalette_heat(20), at = my_at, main = "Matrix 1 (Log Heatmap)", xlab = "Residue Index", ylab = "Residue Index"), split = c(1, 1, 2, 2), more = TRUE)
+print(levelplot(log_mt2, col.regions = myPalette_heat(20), at = my_at, main = "Matrix 2 (Log Heatmap)", xlab = "Residue Index", ylab = "Residue Index"), split = c(2, 1, 2, 2), more = TRUE)
+print(levelplot(log_mt3, col.regions = myPalette_heat(20), at = my_at, main = "Matrix 3 (Log Heatmap)", xlab = "Residue Index", ylab = "Residue Index"), split = c(1, 2, 2, 2), more = TRUE)
+print(levelplot(log_mt4, col.regions = myPalette_heat(20), at = my_at, main = "Matrix 4 (Log Heatmap)", xlab = "Residue Index", ylab = "Residue Index"), split = c(2, 2, 2, 2), more = FALSE)
+
+
+# CORRELOGRAM GENERATION (Pearson - Corrplot)
+
+corr.mt1 <- cor(mt1, method = "pearson")
+corr.mt2 <- cor(mt2, method = "pearson")
+corr.mt3 <- cor(mt3, method = "pearson")
+corr.mt4 <- cor(mt4, method = "pearson")
+
+colors_corr <- colorRampPalette(brewer.pal(11, "RdBu"))(100)
+
+par(mfrow = c(2, 2))
+
+corrplot(corr.mt1, method = "pie", type = "lower", col = colors_corr, title = "Matrix 1 Correlation", mar = c(0,0,2,0))
+corrplot(corr.mt2, method = "pie", type = "lower", col = colors_corr, title = "Matrix 2 Correlation", mar = c(0,0,2,0))
+corrplot(corr.mt3, method = "pie", type = "lower", col = colors_corr, title = "Matrix 3 Correlation", mar = c(0,0,2,0))
+corrplot(corr.mt4, method = "pie", type = "lower", col = colors_corr, title = "Matrix 4 Correlation", mar = c(0,0,2,0))
+
+
+par(mfrow = c(1, 1))
+
+
+##########################################################################################################################################################
+
+# Transformation residue-residue contact frequency to Z-score matrix
+
+library(ggplot2)
+library(reshape2)
+library(dplyr)
+
+
+mat_values <- as.matrix(final_matrix)
+mu    <- mean(mat_values)
+sigma <- sd(mat_values)
+
+z_matrix <- (mat_values - mu) / sigma
+
+
+z_long <- melt(z_matrix)
+colnames(z_long) <- c("Residue_i", "Residue_j", "Z_Score")
+
+
+anchors <- z_long %>% 
+  filter(Z_Score > 1.96) %>% 
+  arrange(desc(Z_Score))
+
+
+ggplot(z_long, aes(x = Residue_i, y = Residue_j, fill = Z_Score)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "red", mid = "white", high = "darkblue", midpoint = 0) +
+  theme_minimal() +
+  labs(title = "Universal Anchor Map (Z-Score Transformation)",
+       
+       x = "Residue i", y = "Residue j") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+##########################################################################################################################################################
+
+# Integration of Z-score analysis and Pearson correlation
+
+library(dplyr)
+library(tidyr)
+library(reshape2)
+
+
+list_of_matrices <- list(
+  Alpha = mt1, 
+  Beta = mt2, 
+  AlphaBeta = mt3, 
+  PlusBeta = mt4
+)
+
+
+melt_matrix <- function(mat, class_name) {
+  df <- melt(mat)
+  colnames(df) <- c("N_term", "C_term", "Frequency")
+  # Creating the unique directional pair ID
+  df$pair <- paste(df$N_term, df$C_term, sep = "->")
+  df$class <- class_name
+  return(df)
+}
+
+df_long <- bind_rows(lapply(names(list_of_matrices), function(n) melt_matrix(list_of_matrices[[n]], n)))
+
+
+
+df_long <- df_long %>%
+  group_by(class) %>%
+  mutate(Z_score = (Frequency - mean(Frequency)) / sd(Frequency)) %>%
+  ungroup()
+
+
+all_classes_df <- df_long %>%
+  select(pair, class, Frequency, Z_score) %>%
+  pivot_wider(names_from = class, values_from = c(Frequency, Z_score))
+
+
+freq_cols <- grep("Frequency_", colnames(all_classes_df))
+global_mean_freq <- colMeans(all_classes_df[, freq_cols])
+
+all_classes_df$universality_r <- apply(all_classes_df[, freq_cols], 1, function(x) {
+  cor(x, global_mean_freq)
+})
+
+z_cols <- grep("Z_score_", colnames(all_classes_df))
+all_classes_df$avg_z <- rowMeans(all_classes_df[, z_cols])
+
+
+all_classes_df <- all_classes_df %>%
+  mutate(category = case_when(
+    avg_z < 0 & universality_r < 0 ~ "Conflict Zone",
+    avg_z > 1.96 & universality_r > 0.6 ~ "Universal Rivet",
+    avg_z > 1.5 & universality_r > 0.4 ~ "Stability Anchor",
+    TRUE ~ "Background noise"
+  ))
+
+
+all_classes_df <- all_classes_df %>%
+  mutate(category = case_when(
+    avg_z < 0 & universality_r < 0 ~ "Conflict Zone",
+    avg_z > 1.96 & universality_r > 0.6 ~ "Universal Rivet",
+    universality_r > 0.6 ~ "Stability Anchor",
+    TRUE ~ "Background noise"
+  ))
+
+
+library(ggrepel)
+
+ggplot(all_classes_df, aes(x = universality_r, y = avg_z, color = category)) +
+  geom_point(alpha = 0.4) +
+  # Label only the most significant outliers
+  geom_text_repel(data = subset(all_classes_df, avg_z > 1.8 | universality_r < -0.60),
+                  aes(label = pair), size = 3, max.overlaps = 20) +
+  geom_hline(yintercept = 1.96, linetype = "dashed", color = "red") +
+  theme_minimal() +
+  labs(title = "Stability Landscape: Identifying Structural Rivets",
+       x = "Universality (Pearson r)",
+       y = "Global Significance (Avg Z-Score)")
+
+
+##########################################################################################################################################################
+
+# Vectorized Residue-Residue Contact Frequency Correlation Analysis 
+
+library(reshape2)
+library(ggplot2)
+library(corrplot)
+
+
+matrix_list <- list(
+  All_alpha = as.vector(mt1),
+  All_beta = as.vector(mt2),
+  Alpha_Beta = as.vector(mt3),
+  AlphamBeta = as.vector(mt4)
+)
+
+
+cor_df <- as.data.frame(matrix_list)
+
+
+cor_matrix <- cor(cor_df, method = "pearson")
+
+
+corrplot(cor_matrix, 
+         method = "color", 
+         type = "upper", 
+         addCoef.col = "black", # Show the 'r' value
+         tl.col = "black", 
+         title = "Inter-Class Pearson Correlation",
+         mar = c(0,0,1,0))
+
+##########################################################################################################################################################
+
+# Z score and pearson correlation as vector
+
+library(reshape2)
+library(corrplot)
+library(dplyr)
+
+
+get_z_vector <- function(mat) {
+  vals <- as.vector(mat)
+  z_vals <- (vals - mean(vals)) / sd(vals)
+  return(z_vals)
+}
+
+
+z_data <- data.frame(
+  All_alpha = get_z_vector(mt1),
+  All_beta = get_z_vector(mt2),
+  Alpha_Beta = get_z_vector(mt3),
+  AlphamBeta = get_z_vector(mt4)
+)
+
+
+z_cor_matrix <- cor(z_data, method = "pearson")
+
+
+corrplot(z_cor_matrix, 
+         method = "pie", # 'Pie' shows the strength of correlation clearly
+         type = "lower", 
+         addCoef.col = "black", 
+         tl.col = "black",
+         title = "Z-Score Correlation: Inter-Class Rivet Logic",
+         mar = c(0,0,1,0))
+
+
+##########################################################################################################################################################
+
+# Residue-Residue Contact Frequency Distribution (Violin plot)
+
+
+library(openxlsx)
+library(RColorBrewer)
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+library(RColorBrewer)
+
+get_colors <- colorRampPalette(brewer.pal(9, "Set1"))
+my_colors <- get_colors(20)
+
+aa_data <- as.data.frame(mt4)
+aa_data$Residue_i <- rownames(aa_data)
+
+long_data <- pivot_longer(aa_data, 
+                          cols = -Residue_i, 
+                          names_to = "Residue_j", 
+                          values_to = "Frequency")
+
+
+stats_summary <- long_data %>%
+  group_by(Residue_i) %>%
+  summarise(
+    Median = median(Frequency),
+    Q1 = quantile(Frequency, 0.25),
+    Q3 = quantile(Frequency, 0.75),
+    IQR = Q3 - Q1,
+    Lower_Bound = quantile(Frequency, 0.025), 
+    Upper_Bound = quantile(Frequency, 0.975)
+  )
+
+ggplot(long_data, aes(x = Residue_i, y = Frequency, fill = Residue_i)) +
+  
+  geom_violin(trim = FALSE, alpha = 0.7) +
+  
+  
+  stat_summary(fun.data = "mean_cl_boot", 
+               geom = "errorbar", 
+               width = 0.2, 
+               color = "black", 
+               linewidth = 0.8) +
+  
+  
+  stat_summary(fun = "median", 
+               geom = "point", 
+               shape = 21, 
+               size = 2.5, 
+               fill = "red", 
+               color = "black") +
+  
+  
+  geom_boxplot(width = 0.1, 
+               fill = "white", 
+               alpha = 0.5, 
+               outlier.shape = NA) +
+  
+  
+  theme_minimal() +
+  scale_fill_viridis_d(option = "plasma") +
+  labs(title = "Tertiary Contact Frequency Distribution (3.0-5.0Å Shell)",
+       subtitle = "Precise Median (Red Dot) & Bootstrapped 95% Confidence Intervals",
+       x = "Residue Type (Position i)",
+       y = "Contact Frequency") +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+print(stats_summary)
+write.xlsx (stats_summary, "all-alpha class violin.xlsx")
+
+##########################################################################################################################################################
+ 
+# Prepartation code (PyMOL Visualization of Universal Structural Grammar (USG) in Human ABHD6 (PDB: 7OTS))
+
+library(bio3d)
+library(dplyr)
+library(tidyr)
+
+filtrar_contactos_abhd6 <- function(pdb_path) {
+  
+  
+  pares_permitidos <- data.frame(
+    A1 = c("LEU","ILE","LEU","LEU","VAL","VAL","PHE","ILE","LEU","ILE","LEU","VAL","LEU",
+           "LEU","LEU","VAL","ILE","LEU","LEU","LEU","ILE","PHE","VAL","ALA","ILE","TYR"),
+    A2 = c("LEU","LEU","VAL","ILE","LEU","VAL","LEU","ILE","PHE","VAL","ALA","ILE","TYR",
+           "LEU","ILE","LEU","LEU","VAL","VAL","PHE","ILE","LEU","ILE","LEU","VAL","LEU")
+  ) %>% distinct()
+  
+  
+  pdb <- read.pdb(pdb_path)
+  
+  ca_inds <- atom.select(pdb, string = "calpha", inverse = FALSE)
+  ca_atoms <- pdb$atom[ca_inds$atom, ]
+  
+  xyz_matrix <- pdb$xyz[ca_inds$xyz]
+  coords <- matrix(xyz_matrix, ncol = 3, byrow = TRUE)
+  
+  resultados <- list()
+  counter <- 1
+  num_atoms <- nrow(ca_atoms)
+  
+  for (i in 1:(num_atoms - 1)) {
+    for (j in (i + 1):num_atoms) {
+      
+      resno1 <- ca_atoms$resno[i]
+      resno2 <- ca_atoms$resno[j]
+      if (abs(resno1 - resno2) < 6) next
+      
+      
+      resname1 <- ca_atoms$resid[i]
+      resname2 <- ca_atoms$resid[j]
+      
+      es_valido <- any(pares_permitidos$A1 == resname1 & pares_permitidos$A2 == resname2)
+      if (!es_valido) next
+      
+      
+      p1 <- coords[i, ]
+      p2 <- coords[j, ]
+      distancia <- sqrt(sum((p1 - p2)^2))
+      
+     
+      if (distancia > 3.0 && distancia < 5.0) {
+        resultados[[counter]] <- data.frame(
+          Res1 = paste0(resname1, "_", resno1),
+          Res2 = paste0(resname2, "_", resno2),
+          Distance = round(distancia, 4),
+          Separation = abs(resno1 - resno2),
+          stringsAsFactors = FALSE
+        )
+        counter <- counter + 1
+      }
+    }
+  }
+  
+  
+  if (length(resultados) > 0) {
+    df_final <- bind_rows(resultados)
+    return(df_final)
+  } else {
+    return(data.frame(Res1=character(), Res2=character(), Distance=numeric(), Separation=numeric()))
+  }
+}
+
+
+# EXECUTION (Example using the experimental ABHD6 "7OTS" PDB code)
+
+
+get.pdb("7OTS")
+df_contactos <- filtrar_contactos_abhd6("7OTS.pdb") 
+head(df_contactos)
+
+
+
+library(dplyr)
+
+
+df_contactos <- data.frame(
+  ID = c(2, 3, 4, 5, 6),
+  Res1 = c("LEU_75", "LEU_144", "LEU_170", "VAL_171", "LEU_176"),
+  Res2 = c("VAL_101", "LEU_168", "ILE_272", "ILE_273", "TYR_257"),
+  Distance = c(4.8257, 4.8902, 4.8831, 4.6204, 4.8732),
+  Separation = c(26, 24, 102, 102, 81),
+  stringsAsFactors = FALSE
+)
+
+generar_script_pymol <- function(df, output_file = "visualizar_contactos.pml") {
+  file_conn <- file(output_file, "w")
+  
+  writeLines("bg_color black", file_conn)
+  writeLines("hide everything", file_conn)
+  writeLines("show cartoon", file_conn)
+  writeLines("color gray70, all", file_conn)
+  writeLines("set dash_color, yellow", file_conn)  # Líneas de contacto amarillas
+  writeLines("set dash_radius, 0.1", file_conn)     # Grosor de la línea de contacto
+  
+ 
+  for(i in 1:nrow(df)) {
+    
+    res1_no <- gsub(".*_", "", df$Res1[i])
+    res2_no <- gsub(".*_", "", df$Res2[i])
+    
+    
+    cmd_dist <- paste0("distance ctc_", df$ID[i], ", resi ", res1_no, " and name CA, resi ", res2_no, " and name CA")
+    writeLines(cmd_dist, file_conn)
+    
+    
+    cmd_show <- paste0("show sticks, resi ", res1_no, " + ", res2_no)
+    writeLines(cmd_show, file_conn)
+    
+    
+    cmd_color <- paste0("color marine, resi ", res1_no, " + ", res2_no)
+    writeLines(cmd_color, file_conn)
+  }
+  
+  
+  writeLines("hide labels", file_conn)
+  writeLines("zoom", file_conn)
+  
+  close(file_conn)
+  cat("Script guardado como:", output_file, "\n")
+}
+
+
+generar_script_pymol(df_contactos)
+
