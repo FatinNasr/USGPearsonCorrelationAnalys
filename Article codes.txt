@@ -1,4 +1,4 @@
-# Residue-Residue Contact Frequency Calculator
+# Residue-Residue Contact Frequency Maps 
 
 coincAA <- function(dirc){
   library("compiler")
@@ -153,7 +153,7 @@ coincAA <- function(dirc){
 
 #######################################################################################################################################################
 
-# Residue-residue Contact Frequency Heatmaps
+# Residue-Residue Contact Frequency Heatmaps
 
 library(lattice)
 library(RColorBrewer)
@@ -190,7 +190,7 @@ print(levelplot(log_mt4, col.regions = myPalette(20), at = my_at, main = "Matrix
 
 ##########################################################################################################################################################
 
-# Correlograms of Residue-Residue Contacts requency
+# Correlograms of Residue-Residue Contacts Frequency
 
 library(corrplot)
 library(RColorBrewer)
@@ -537,7 +537,7 @@ corrplot(cor_matrix,
 
 ##########################################################################################################################################################
 
-# Z score and pearson correlation as vector
+# Z-score and Pearson Correlation as Vector
 
 library(reshape2)
 library(corrplot)
